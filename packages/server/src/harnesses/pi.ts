@@ -54,13 +54,13 @@ import type { Provider, Model, ProviderKind } from '@orchestrator/shared';
  *  source reference when the project moved to github.com/earendil-works/pi.
  *
  *  Upstream version: verified against @earendil-works/pi-coding-agent
- *  1.6.x (1.6.0), which is what images/agent/Dockerfile installs. No
- *  harness change was needed coming from 1.5.x (nor from 1.4.x to 1.5.x,
- *  1.3.x to 1.4.x, 1.2.x to 1.3.x, 1.1.x to 1.2.x, 1.0.x to 1.1.x, 0.87.x
- *  to 1.0.x or 0.84.x to 0.87.x before that). Verified on 1.6.0 (same
- *  findings as 1.2.0 through 1.5.0; nothing in 1.5.x→1.6.0 changes the
- *  orchestrator's usage surface — each check below was re-run side by
- *  side against 1.5.2):
+ *  1.7.x (1.7.0), which is what images/agent/Dockerfile installs. No
+ *  harness change was needed coming from 1.6.x (nor from 1.5.x to 1.6.x,
+ *  1.4.x to 1.5.x, 1.3.x to 1.4.x, 1.2.x to 1.3.x, 1.1.x to 1.2.x, 1.0.x
+ *  to 1.1.x, 0.87.x to 1.0.x or 0.84.x to 0.87.x before that). Verified
+ *  on 1.7.0 (same findings as 1.2.0 through 1.6.1; nothing in
+ *  1.6.x→1.7.0 changes the orchestrator's usage surface — each check
+ *  below was re-run side by side against 1.6.1):
  *    - CLI contract: `-p/--print` + `--mode json` + `--no-session`,
  *      `@<file>` prompt arguments (rejected only in `--mode rpc`), and
  *      `--model <provider>/<model_id>` resolution for models.json
@@ -70,8 +70,10 @@ import type { Provider, Model, ProviderKind } from '@orchestrator/shared';
  *      1.0.4 was the additive `--tools +name/-name` syntax); 1.5.0 only
  *      rewords the session-flag descriptions, adds an optional output
  *      path to `--export` and documents `PI_SELF_UPDATE_COMMAND`;
- *      1.6.0 only adds the per-plan Qwen Token Plan env vars. With no
- *      credentials, 1.6.0's `pi --help` also prints a "No models
+ *      1.6.0 only adds the per-plan Qwen Token Plan env vars; 1.7.0
+ *      only adds `--agent-dir` (the flag form of PI_CODING_AGENT_DIR),
+ *      expands two descriptions and drops `PI_TELEMETRY`. With no
+ *      credentials, `pi --help` (since 1.6.0) also prints a "No models
  *      available" warning on stderr; it still exits 0 and lists every
  *      flag.
  *    - models.json schema (`dist/core/model-config.d.ts`) still accepts
@@ -89,12 +91,16 @@ import type { Provider, Model, ProviderKind } from '@orchestrator/shared';
  *      differs only in how the types are expressed (pi-schema instead
  *      of TypeBox), with the same field names. 1.6.0 leaves
  *      `model-config.d.ts` byte-identical to 1.5.2 and changes only two
- *      field descriptions in `schemas/models.schema.json`.
+ *      field descriptions in `schemas/models.schema.json`. 1.7.0 only
+ *      adds the optional `cost.imageOutput` and
+ *      `compat.supportsReasoningReplay` (default true, so the
+ *      `reasoning_content` replay below is unchanged) and makes
+ *      `thinkingFormat: "ant-ling"` a deprecated alias of `"deepseek"`.
  *    - The generated agent_command against a stub openai-compatible
  *      server produces the same json-mode event sequence as 1.1.0
- *      (event types listed below; identical on 1.4.0, 1.5.0, 1.5.2 and
- *      1.6.0, with the same request body keys and message roles —
- *      `system`, as `compat.supportsDeveloperRole: false` already
+ *      (event types listed below; identical on 1.4.0, 1.5.0, 1.5.2,
+ *      1.6.0, 1.6.1 and 1.7.0, with the same request body keys and
+ *      message roles — `system`, as `compat.supportsDeveloperRole: false` already
  *      asked for before 1.6.0 made it the default for non-OpenAI
  *      openai-compatible providers), sends the same default tool set
  *      (read, bash, edit, write — the codemode / tool_search / MCP
@@ -105,13 +111,16 @@ import type { Provider, Model, ProviderKind } from '@orchestrator/shared';
  *      for errors and output-token truncation (`stopReason:
  *      "length"`) but only for `--mode text`; json mode still exits 0
  *      for both, and a truncated run is recorded as `success`. 1.3.0
- *      through 1.6.0 did not change exit-code behavior: on 1.6.0 the
+ *      through 1.7.0 did not change exit-code behavior: on 1.7.0 the
  *      unreachable-baseUrl run still emits four `agent_end` events
  *      (three retries) ending in `stopReason: "error"`, and
  *      pi_terminal_error still reports "Connection error." (1.6.0
  *      also retries "Connection closed." and bare socket-code errors
  *      such as `read ECONNRESET`, which only adds retries before the
- *      terminal event).
+ *      terminal event). 1.7.0 now reports an invalid models.json in
+ *      json mode too, as a `Warning: models.json error: ...` line on
+ *      stderr before the existing `Model ... not found` error (exit 1,
+ *      no events on stdout, as before).
  *    - Thinking on a self-hosted model comes from the server, not pi.
  *      Against llama-swap's `qwen3.6-35b-a3b` (reasons by default) the
  *      generated openai-compatible models.json — no `reasoning` flag —
@@ -132,9 +141,9 @@ import type { Provider, Model, ProviderKind } from '@orchestrator/shared';
  *      200K / 128K output / thinking / images with a 200000 override),
  *      whereas a `models: [{id}]` entry replaced the catalogue entry
  *      with 128K / 16.4K / no thinking / no images (verified 2026-10-16;
- *      the override result re-checked on 1.4.0, 1.5.0 and 1.6.0; 1.5.0's move
- *      to the models.dev v2 catalogue keeps claude-sonnet-5-5 at 1M /
- *      128K / thinking / images).
+ *      the override result re-checked on 1.4.0, 1.5.0, 1.6.0 and 1.7.0;
+ *      1.5.0's move to the models.dev v2 catalogue keeps
+ *      claude-sonnet-5-5 at 1M / 128K / thinking / images).
  *    - Breaking changes in 0.99–1.0.3 touch the TUI, extension/SDK and
  *      codemode APIs, MCP, and the Azure provider's name
  *      (`azure-openai-responses` → `azure`) — none of which the
@@ -155,10 +164,19 @@ import type { Provider, Model, ProviderKind } from '@orchestrator/shared';
  *      Qwen Token Plan gateways, find-tool path patterns now relative
  *      to the search directory, more retried connection errors, stderr
  *      diagnostics in print/json mode) doesn't touch the CLI,
- *      models.json or json-mode surface. From 1.0.1 the npm package no longer ships
+ *      models.json or json-mode surface. 1.6.1's one breaking change
+ *      splits the `showCacheMissNotices` setting into `notices.*`
+ *      (settings.json, which the harness doesn't write). 1.7.0's one
+ *      breaking change
+ *      removes install telemetry (`PI_TELEMETRY`,
+ *      `enableInstallTelemetry`); the rest (OSC 7577 terminal session
+ *      resume in interactive mode, `--agent-dir`, codemode image
+ *      generation, GitHub Copilot prompt caching, new default models for
+ *      providers not used here) doesn't touch what the harness uses.
+ *      From 1.0.1 the npm package no longer ships
  *      npm-shrinkwrap.json, so transitive dependencies float on rebuild
  *      (see images/agent/Dockerfile).
- *    - As on 1.0.4 through 1.6.0, `pi -p` reads piped stdin until EOF
+ *    - As on 1.0.4 through 1.7.0, `pi -p` reads piped stdin until EOF
  *      before starting, so a run whose stdin is a pipe that never closes
  *      hangs. The harness smoke runs don't hit this, so agent_command
  *      leaves stdin alone; add `</dev/null` if a launcher ever pipes
